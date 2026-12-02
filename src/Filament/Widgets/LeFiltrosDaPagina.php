@@ -20,9 +20,14 @@ trait LeFiltrosDaPagina
 {
     use InteractsWithPageFilters;
 
-    // Sem carregamento preguiçoso: os dados já vêm na página, sem 7 requisições em paralelo ao abrir
-    // (que, com sessão em SQLite, chegam a travar a leitura da sessão e devolver 419).
-    protected static bool $isLazy = false;
+    /**
+     * Sem carregamento preguiçoso: os dados já vêm na página, sem uma requisição por widget
+     * ao abrir (em paralelo, com sessão em SQLite, elas chegam a devolver 419).
+     */
+    public static function isLazyLoaded(): bool
+    {
+        return false;
+    }
 
     public static function canView(): bool
     {

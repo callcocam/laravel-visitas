@@ -31,6 +31,14 @@ it('o plugin registra a página e pode omiti-la', function () {
     expect($sem->getPages())->not->toContain(PainelDeVisitas::class);
 });
 
+it('o plugin registra os widgets no Livewire (sem isso toda atualização devolve 419)', function () {
+    $painel = Panel::make()->id('reg')->plugin(VisitasPlugin::make()->semPagina());
+    $registrados = (new ReflectionProperty($painel, 'livewireComponents'))->getValue($painel);
+
+    expect(array_values($registrados))->toEqualCanonicalizing(VisitasPlugin::WIDGETS)
+        ->and($painel->getWidgets())->toBe([]);
+});
+
 it('os widgets só aparecem para quem passa no gate', function () {
     Gate::define('ver-visitas', fn () => false);
     expect(ResumoDeVisitas::canView())->toBeFalse()->and(PaginasMaisVistas::canView())->toBeFalse()->and(PainelDeVisitas::canAccess())->toBeFalse();

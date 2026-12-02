@@ -13,14 +13,125 @@ são mais vistas?*
 - **Relatório por e-mail:** diário, semanal ou mensal, em fila, com comparação com o período anterior.
 - **Barato:** grava depois que a resposta foi enviada, ou em fila. Visitas brutas viram contagens diárias e são apagadas após N dias (30 por padrão).
 
-> **Status (v0.2):** coleta, agregação, **localização (país e estado)**, **relatório por e-mail**, serviço de consulta e comando `visitas:resumo`.
-> O **painel Inertia + Vue** e o **beacon JS** ainda não existem (veja o [Roadmap](#roadmap)).
+> **Status (v0.3):** coleta, agregação, localização (país e estado), relatório por e-mail e **painel para ver os números** em Vue, React, Blade, Livewire e Filament. O beacon JS ainda não existe (veja o [Roadmap](#roadmap)).
 
 ## Requisitos
 
 PHP `^8.3` · Laravel `^12.0 || ^13.0` · qualquer banco suportado pelo Laravel (PostgreSQL recomendado).
 
-## Instalação
+## Manual de instalação (passo a passo)
+
+Do zero até ver os números no navegador. Cada passo diz o que fazer e como conferir.
+
+> **Antes de tudo:** o pacote ainda não está no Packagist; instale pelo GitHub (passo 1). Se o seu projeto roda em Docker, rode os comandos `composer` e `php artisan` **dentro do container**.
+
+### Passo 1 · Instalar
+
+```bash
+composer config repositories.visitas vcs https://github.com/callcocam/laravel-visitas
+composer require callcocam/laravel-visitas:^0.3.1
+```
+
+Se o Composer pedir credenciais do GitHub, o repositório é público: rode `composer config -g github-protocols https` e tente de novo.
+
+### Passo 2 · Criar as tabelas
+
+```bash
+php artisan migrate
+```
+
+Cria `visitas`, `visitas_diarias`, `visitas_totais` e as tabelas dos relatórios por e-mail. Conferir: `php artisan migrate:status | grep visitas`.
+
+### Passo 3 · Dar um nome ao site
+
+No `.env` de **cada aplicação** (o nome separa os números de cada site):
+
+```dotenv
+VISITAS_SITE=meusite
+```
+
+Dois sites no mesmo banco? Veja [Multiempresa (multi-site)](#multiempresa-multi-site).
+
+### Passo 4 · Ligar a coleta
+
+Em `bootstrap/app.php`, para contar todas as páginas web (recomendado com Inertia):
+
+```php
+use Callcocam\Visitas\Http\Middleware\RegistrarVisita;
+
+->withMiddleware(function (Middleware $middleware) {
+    $middleware->web(append: [RegistrarVisita::class]);
+})
+```
+
+Conferir: abra o site numa janela anônima, **sem** "Do Not Track", e rode `php artisan tinker --execute="echo Callcocam\Visitas\Models\Visita::count();"`. Deve mostrar 1 ou mais.
+
+### Passo 5 · Agendar a agregação
+
+```php
+// routes/console.php
+use Illuminate\Support\Facades\Schedule;
+
+Schedule::command('visitas:agregar')->hourly();
+```
+
+Garanta que o agendador do Laravel roda (`php artisan schedule:work` em desenvolvimento; `schedule:run` no cron/container em produção). Para ver já: `php artisan visitas:agregar && php artisan visitas:resumo`.
+
+### Passo 6 · Se estiver atrás de proxy, Traefik ou Cloudflare
+
+Para o IP real (e com ele o país e o estado) o Laravel precisa confiar no proxy: `$middleware->trustProxies(at: '*', ...)` em `bootstrap/app.php`. Detalhes em [Proxies e IP real](#proxies-e-ip-real).
+
+### Passo 7 · Liberar quem pode ver os números (obrigatório)
+
+Sem isso **ninguém** vê nada. No `AppServiceProvider::boot()`:
+
+```php
+use Illuminate\Support\Facades\Gate;
+
+Gate::define('ver-visitas', fn ($user) => in_array($user->email, ['voce@exemplo.com'], true));
+```
+
+Troque a regra pela do seu sistema (papel de administrador, por exemplo). Em sistema multiempresa, limite os sites de cada pessoa com `Visitas::sitesPermitidosUsando(...)` (veja [Acesso](#acesso-obrigatório-vale-para-todas-as-interfaces)).
+
+### Passo 8 · Escolher onde ver (uma das opções)
+
+| Seu projeto | Faça |
+|---|---|
+| **Inertia + Vue** | `php artisan vendor:publish --tag=visitas-vue` · `.env`: `VISITAS_INTERFACE=vue` · acrescente `@source '../js/visitas';` ao `resources/css/app.css` · `php artisan wayfinder:generate` (ou rode o `npm run dev`) · abra `/visitas` |
+| **Inertia + React** | `php artisan vendor:publish --tag=visitas-react` · `VISITAS_INTERFACE=react` · mesmo `@source` e Wayfinder · abra `/visitas` |
+| **Blade** | `VISITAS_INTERFACE=blade` · acrescente `@source '../../vendor/callcocam/laravel-visitas/resources/views';` ao CSS · abra `/visitas` (ou use `<x-visitas::painel />` numa view sua) |
+| **Livewire** | `composer require livewire/livewire` · `VISITAS_INTERFACE=livewire` · mesmo `@source` do Blade · abra `/visitas` |
+| **Filament** | `composer require filament/filament:^4` · no `PanelProvider`: `->plugin(\Callcocam\Visitas\Filament\VisitasPlugin::make())` · abra `/admin/visitas` |
+
+Para colocar a página dentro do **seu layout** (menu lateral, cabeçalho): no Vue, edite `resources/js/pages/visitas/Painel.vue` com `defineOptions({ layout: SeuLayout })`; no React, `Painel.layout = ...`; no Blade e no Livewire, `'layout' => 'layouts.app'` em `config/visitas.php`.
+
+Os detalhes e os componentes soltos de cada interface estão em [Ver os números: o painel](#ver-os-números-o-painel).
+
+### Passo 9 · Conferir que está tudo certo
+
+1. `php artisan visitas:resumo` mostra números (se ainda não há visitas, faça os passos 4 e 5 e navegue no site).
+2. Abra `/visitas` (ou `/admin/visitas`) logado com um usuário que passa no gate: aparecem resumo, gráfico, páginas, origens, localização e dispositivos.
+3. Com um usuário que **não** passa no gate, a página dá 403.
+
+### Passo 10 · Opcionais
+
+- **País e estado dos visitantes:** `php artisan visitas:baixar-base-geo`, agendado todo mês ([Localização](#localização-de-onde-vêm-as-visitas)).
+- **Relatório por e-mail:** [Relatório por e-mail](#relatório-por-e-mail).
+- **Atualização automática do painel:** `'atualizacao_segundos' => 60` em `config/visitas.php` (bloco `painel`).
+
+### Problemas comuns
+
+| Sintoma | Causa e solução |
+|---|---|
+| `/visitas` dá 403 | O gate `ver-visitas` não existe ou nega o seu usuário (passo 7). |
+| Painel vazio ("Ainda sem visitas neste período") | Faltou agregar: `php artisan visitas:agregar` (passo 5), ou o período não tem dados. |
+| Nenhuma visita é gravada | DNT/GPC ligado no navegador, usuário logado com `ignorar_autenticados`, ou a rota não passa pelo middleware (passo 4). Veja [Privacidade](#privacidade). |
+| Página sem estilo (Blade, Livewire, Vue, React) | O Tailwind não enxerga as classes do pacote: faltou o `@source` do passo 8. |
+| Erro de `@/routes/visitas/api` não encontrado (Vue/React) | Rode `php artisan wayfinder:generate` depois de publicar. |
+| Filament: widgets dão "Page Expired" (419) e a página recarrega sem parar | Use `^0.3.1` (corrige o registro dos widgets no Livewire). |
+| País sempre "desconhecido" | Falta a base de localização (passo 10) ou o proxy não é confiável (passo 6). |
+
+## Instalação (referência)
 
 ```jsonc
 // composer.json da aplicação
@@ -30,7 +141,7 @@ PHP `^8.3` · Laravel `^12.0 || ^13.0` · qualquer banco suportado pelo Laravel 
 ```
 
 ```bash
-composer require callcocam/laravel-visitas:^0.1
+composer require callcocam/laravel-visitas:^0.3
 php artisan migrate                                          # cria visitas, visitas_diarias e visitas_totais
 php artisan vendor:publish --tag=visitas-config              # opcional: config/visitas.php
 php artisan vendor:publish --tag=visitas-migrations          # opcional: se preferir editar as migrations

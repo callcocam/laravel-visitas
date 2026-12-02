@@ -2,6 +2,15 @@
 
 Segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [SemVer](https://semver.org/lang/pt-BR/).
 
+## [0.3.1] - 2026-12-02
+
+### Corrigido
+- Filament: o plugin registra os widgets no Livewire (`Panel::livewireComponents`); sem isso toda atualização devolvia 419 e a página recarregava em laço.
+- Filament: widgets sem carregamento preguiçoso e rankings com estilo próprio (o Filament só compila as classes dele).
+
+### Adicionado
+- Manual de instalação passo a passo no README e texto pronto para o noazul em `docs/`.
+
 ## [0.3.0] - 2026-12-02
 
 ### Adicionado

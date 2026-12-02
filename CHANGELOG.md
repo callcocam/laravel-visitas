@@ -2,6 +2,11 @@
 
 Segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [SemVer](https://semver.org/lang/pt-BR/).
 
+## [0.4.1] - 2026-12-02
+
+### Corrigido
+- Estilo (Pint) em `FonteLocal`; sem mudança de comportamento.
+
 ## [0.4.0] - 2026-12-02
 
 ### Adicionado

@@ -6,10 +6,10 @@ namespace Callcocam\Visitas\Fontes;
 
 use Callcocam\Visitas\Contracts\FonteDeVisitas;
 use Callcocam\Visitas\Estatisticas;
+use Callcocam\Visitas\Models\VisitaTotal;
 use Callcocam\Visitas\Painel\Filtros;
 use Callcocam\Visitas\Support\EstadosBr;
 use Callcocam\Visitas\Support\Paises;
-use Callcocam\Visitas\Models\VisitaTotal;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Support\Facades\Schema;
 

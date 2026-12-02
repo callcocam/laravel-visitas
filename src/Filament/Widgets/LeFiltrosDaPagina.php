@@ -20,6 +20,10 @@ trait LeFiltrosDaPagina
 {
     use InteractsWithPageFilters;
 
+    // Sem carregamento preguiçoso: os dados já vêm na página, sem 7 requisições em paralelo ao abrir
+    // (que, com sessão em SQLite, chegam a travar a leitura da sessão e devolver 419).
+    protected static bool $isLazy = false;
+
     public static function canView(): bool
     {
         return app(PainelDados::class)->acesso()->permitido();

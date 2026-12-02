@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Callcocam\Visitas\Support;
 
+use Callcocam\Visitas\Geo\Localizador;
 use Callcocam\Visitas\Jobs\GravarVisita;
 use Callcocam\Visitas\Models\Visita;
 use Callcocam\Visitas\Visitas;
@@ -24,7 +25,9 @@ use Illuminate\Http\Request;
  *     utm_medium: string|null,
  *     utm_campaign: string|null,
  *     dispositivo: string,
- *     pais: string|null,
+ *     pais: string,
+ *     regiao: string|null,
+ *     cidade: string|null,
  *     visitante: string,
  * }
  */
@@ -34,6 +37,7 @@ final class Registrador
         private readonly Repository $config,
         private readonly Visitante $visitante,
         private readonly Visitas $visitas,
+        private readonly Localizador $localizador,
     ) {}
 
     public function registrar(Request $request): void
@@ -68,6 +72,8 @@ final class Registrador
         $site = $this->visitas->resolverSite($request);
         $referrer = $this->dominioDoReferrer($request);
         $utmSource = $this->utm($request, 'utm_source');
+        // O IP é usado aqui, em memória, só para achar a localização; não sai desta função.
+        $localizacao = $this->localizador->localizar($request);
 
         return [
             'site_key' => $site,
@@ -81,7 +87,9 @@ final class Registrador
             'utm_medium' => $this->utm($request, 'utm_medium'),
             'utm_campaign' => $this->utm($request, 'utm_campaign'),
             'dispositivo' => Dispositivo::detectar((string) $request->userAgent()),
-            'pais' => $this->pais($request),
+            'pais' => $localizacao->pais,
+            'regiao' => $localizacao->regiao,
+            'cidade' => $localizacao->cidade,
             // O IP só existe aqui, em memória, e vira hash na hora.
             'visitante' => $this->visitante->hash((string) $request->ip(), (string) $request->userAgent(), $site, $agora),
         ];
@@ -142,22 +150,5 @@ final class Registrador
     private function semWww(string $host): string
     {
         return str_starts_with($host, 'www.') ? substr($host, 4) : $host;
-    }
-
-    private function pais(Request $request): ?string
-    {
-        /** @var list<string> $cabecalhos */
-        $cabecalhos = (array) $this->config->get('visitas.cabecalhos_pais', []);
-
-        foreach ($cabecalhos as $cabecalho) {
-            $valor = strtoupper(trim((string) $request->headers->get($cabecalho)));
-
-            // XX = desconhecido, T1 = Tor (Cloudflare): não são países.
-            if (preg_match('/^[A-Z]{2}$/', $valor) === 1 && $valor !== 'XX') {
-                return $valor;
-            }
-        }
-
-        return null;
     }
 }

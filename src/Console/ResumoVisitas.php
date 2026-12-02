@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Callcocam\Visitas\Console;
 
 use Callcocam\Visitas\Estatisticas;
+use Callcocam\Visitas\Support\EstadosBr;
+use Callcocam\Visitas\Support\Paises;
 use Callcocam\Visitas\Support\Periodo;
 use Illuminate\Console\Command;
 
@@ -62,6 +64,16 @@ final class ResumoVisitas extends Command
         $this->secao('Dispositivos', ['Dispositivo', 'Visualizações', 'Visitantes'], array_map(
             fn (array $l): array => [$l['dispositivo'], $this->numero($l['visualizacoes']), $this->numero($l['visitantes'])],
             $stats->dispositivos($periodo),
+        ));
+
+        $this->secao('Países', ['País', 'Visualizações', 'Visitantes'], array_map(
+            fn (array $l): array => [Paises::nome($l['pais']), $this->numero($l['visualizacoes']), $this->numero($l['visitantes'])],
+            $stats->paises($periodo, $limite),
+        ));
+
+        $this->secao('Estados do Brasil', ['Estado', 'Visualizações', 'Visitantes'], array_map(
+            fn (array $l): array => [$l['regiao'] === 'desconhecido' ? 'Desconhecido' : $l['regiao'].' — '.EstadosBr::nome($l['regiao']), $this->numero($l['visualizacoes']), $this->numero($l['visitantes'])],
+            $stats->estados($periodo, $limite),
         ));
 
         return self::SUCCESS;

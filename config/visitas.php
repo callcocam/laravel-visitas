@@ -1,5 +1,8 @@
 <?php
 
+use Callcocam\Visitas\Geo\ResolvedorPorBaseLocal;
+use Callcocam\Visitas\Geo\ResolvedorPorCabecalhos;
+
 return [
 
     /*
@@ -172,19 +175,111 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | País
+    | Localização (país, estado e cidade)
     |--------------------------------------------------------------------------
     |
-    | Cabeçalhos de CDN/proxy que informam o país (código ISO de 2 letras). O
-    | pacote nunca consulta o IP em serviço externo; sem cabeçalho, fica vazio.
+    | O IP NUNCA é gravado: a localização é descoberta no momento da visita e
+    | só o resultado (país, região, cidade) entra no banco. Nenhum IP é enviado
+    | a terceiros; a consulta é local ou vem de cabeçalho.
+    |
+    | - ativo:    desligue para gravar todas as visitas como "desconhecido".
+    | - cidade:   grava também a cidade (desligado por padrão).
+    | - completar: se a primeira fonte só sabe o país (ex.: Cloudflare no plano
+    |             gratuito), as seguintes completam estado/cidade.
+    | - fontes:   em ordem de prioridade. Cada uma implementa
+    |             Callcocam\Visitas\Contracts\ResolvedorDeLocalizacao; ponha a
+    |             sua própria para trocar ou acrescentar fontes.
+    |
+    | Valores gravados em `pais`: código ISO ("BR"), "local" (IP privado ou
+    | loopback, comum em desenvolvimento) ou "desconhecido".
     |
     */
 
-    'cabecalhos_pais' => [
-        'CF-IPCountry',
-        'CloudFront-Viewer-Country',
-        'X-Vercel-IP-Country',
-        'X-Country-Code',
+    'geo' => [
+        'ativo' => (bool) env('VISITAS_GEO_ATIVO', true),
+        'cidade' => (bool) env('VISITAS_GEO_CIDADE', false),
+        'completar' => true,
+
+        'fontes' => [
+            ResolvedorPorCabecalhos::class,
+            ResolvedorPorBaseLocal::class,
+        ],
+
+        /*
+        | Cabeçalhos de CDN/proxy. `exigir_proxy_confiavel` (recomendado): só
+        | confia neles se a requisição veio de um proxy configurado em
+        | TrustProxies; sem isso, qualquer cliente poderia forjar o país.
+        */
+        'cabecalhos' => [
+            'exigir_proxy_confiavel' => (bool) env('VISITAS_GEO_EXIGIR_PROXY_CONFIAVEL', true),
+            'pais' => ['CF-IPCountry', 'CloudFront-Viewer-Country', 'X-Vercel-IP-Country', 'X-Country-Code'],
+            // Cloudflare: ative "Add visitor location headers" (Managed Transforms).
+            'regiao' => ['CF-Region-Code', 'CF-IPRegionCode', 'CloudFront-Viewer-Country-Region', 'X-Vercel-IP-Country-Region'],
+            'cidade' => ['CF-IPCity', 'CloudFront-Viewer-City', 'X-Vercel-IP-City'],
+        ],
+
+        /*
+        | Base local (sem rede): "dbip" (DB-IP Lite, CC-BY 4.0, sem chave) ou
+        | "maxmind" (GeoLite2, exige conta e chave gratuitas). Atualize com
+        | `php artisan visitas:baixar-base-geo`.
+        */
+        'base' => [
+            'driver' => env('VISITAS_GEO_DRIVER', 'dbip'),
+            'caminho' => env('VISITAS_GEO_BASE'), // vazio = storage/app/visitas/geo/base.mmdb
+            'maxmind' => [
+                'conta' => env('VISITAS_GEO_MAXMIND_CONTA'),
+                'chave' => env('VISITAS_GEO_MAXMIND_CHAVE'),
+            ],
+            // Conferências do download antes de trocar a base em uso.
+            'tamanho_minimo' => 5_000_000,
+            'ips_de_verificacao' => ['8.8.8.8', '1.1.1.1', '200.160.2.3'],
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Relatórios por e-mail
+    |--------------------------------------------------------------------------
+    |
+    | Dois jeitos de agendar (os dois funcionam juntos):
+    |
+    | 1. Aqui, em `agendamentos` (simples; vai no git).
+    | 2. No banco, pelos comandos visitas:relatorio-agendar / -listar / -remover.
+    |
+    | Para enviar, agende `visitas:relatorio-enviar` de hora em hora: ele
+    | descobre quais relatórios venceram e dispara cada período uma única vez.
+    |
+    | Campos de cada agendamento:
+    |   nome            Nome (único), aparece no assunto e no rodapé.
+    |   site            site_key; null = todos os sites.
+    |   frequencia      'diaria', 'semanal' ou 'mensal'.
+    |   dia_da_semana   1 (segunda) a 7 (domingo), para 'semanal'. Padrão 1.
+    |   dia_do_mes      1 a 31, para 'mensal'. Meses curtos usam o último dia. Padrão 1.
+    |   hora            0 a 23, no fuso abaixo. Padrão 8.
+    |   fuso            Padrão America/Sao_Paulo.
+    |   destinatarios   Lista de e-mails.
+    |   ativo           Padrão true.
+    |
+    | Exemplo:
+    |   ['nome' => 'NoAzul semanal', 'site' => 'noazul', 'frequencia' => 'semanal',
+    |    'dia_da_semana' => 1, 'hora' => 8, 'destinatarios' => ['voce@exemplo.com']],
+    |
+    */
+
+    'relatorios' => [
+        'agendamentos' => [],
+
+        // Máximo de destinatários por agendamento.
+        'max_destinatarios' => (int) env('VISITAS_RELATORIO_MAX_DESTINATARIOS', 10),
+
+        // Fila dos e-mails (null = padrão do Laravel).
+        'fila' => [
+            'conexao' => env('VISITAS_RELATORIO_FILA_CONEXAO'),
+            'nome' => env('VISITAS_RELATORIO_FILA_NOME'),
+        ],
+
+        // Rota assinada (sem login) para o destinatário parar de receber.
+        'rota_cancelar' => (bool) env('VISITAS_RELATORIO_ROTA_CANCELAR', true),
     ],
 
 ];

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Callcocam\Visitas\Tests;
 
+use Callcocam\Visitas\Contracts\LeitorDeBase;
 use Callcocam\Visitas\VisitasServiceProvider;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
@@ -25,6 +26,9 @@ abstract class TestCase extends Orchestra
     {
         $app['config']->set('database.default', 'testing');
         $app['config']->set('app.key', 'base64:2fl+Ktv0kdWtQ2QG/Y7g5+Q0Bx0iQ0kY8Yx0iQ0kY8=');
+        $app['config']->set('mail.default', 'array');
+        // Nunca depender de uma base de verdade que exista na máquina.
+        $app['config']->set('visitas.geo.base.caminho', sys_get_temp_dir().'/visitas-teste-inexistente.mmdb');
     }
 
     protected function defineRoutes($router): void
@@ -44,6 +48,35 @@ abstract class TestCase extends Orchestra
             Route::post('/formulario', fn () => response('<html>ok</html>', 200, ['Content-Type' => 'text/html']));
             Route::get('/inertia', fn () => response()->json(['component' => 'Home'], 200, ['X-Inertia' => 'true']));
         });
+    }
+
+    /**
+     * Troca a base local por uma falsa: IP => registro no formato MaxMind DB.
+     * Devolve o objeto, que guarda os IPs consultados em `$consultados`.
+     *
+     * @param  array<string, array<string, mixed>>  $registros
+     */
+    protected function fingirBase(array $registros): object
+    {
+        $falso = new class($registros) implements LeitorDeBase
+        {
+            /** @var list<string> */
+            public array $consultados = [];
+
+            /** @param array<string, array<string, mixed>> $registros */
+            public function __construct(private array $registros) {}
+
+            public function consultar(string $ip): ?array
+            {
+                $this->consultados[] = $ip;
+
+                return $this->registros[$ip] ?? null;
+            }
+        };
+
+        $this->app->instance(LeitorDeBase::class, $falso);
+
+        return $falso;
     }
 
     /**

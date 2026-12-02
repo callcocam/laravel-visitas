@@ -40,12 +40,12 @@ it('limpa caracteres estranhos dos parâmetros utm', function () {
     expect(Visita::first()->utm_source)->toBe('scriptalert1scriptdireto');
 });
 
-it('lê o país do cabeçalho da CDN', function () {
-    $this->visitar('/', ['CF-IPCountry' => 'br']);
-    $this->visitar('/', ['CF-IPCountry' => 'XX']);
-    $this->visitar('/');
+it('grava "desconhecido" quando nada resolve a localização e "local" para IP privado', function () {
+    $this->visitar('/', ip: '200.160.2.3');
+    $this->visitar('/', ip: '10.0.0.5');
+    $this->visitar('/', ip: '127.0.0.1');
 
-    expect(Visita::orderBy('id')->pluck('pais')->all())->toBe(['BR', null, null]);
+    expect(Visita::orderBy('id')->pluck('pais')->all())->toBe(['desconhecido', 'local', 'local']);
 });
 
 it('registra data, hora e dia', function () {

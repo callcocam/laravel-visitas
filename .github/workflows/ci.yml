@@ -35,7 +35,7 @@ jobs:
         run: vendor/bin/pint --test
 
       - name: Larastan (análise estática)
-        run: vendor/bin/phpstan analyse --no-progress
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G
 
       - name: Pest (testes)
         run: vendor/bin/pest

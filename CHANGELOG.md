@@ -2,6 +2,24 @@
 
 Segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [SemVer](https://semver.org/lang/pt-BR/).
 
+## [0.2.0] - 2026-12-03
+
+### Adicionado
+- **Localização** (país, estado e cidade opcional) sem gravar nem enviar o IP: cabeçalhos de CDN (só de proxy confiável) e base local `.mmdb` (DB-IP Lite ou MaxMind GeoLite2), com interface `ResolvedorDeLocalizacao` para fontes próprias.
+- `visitas:baixar-base-geo`: baixa e atualiza a base com validação de integridade e troca atômica; se falhar, mantém a base antiga.
+- Tratamento de IPv6, IPv4 mapeado, IP privado/reservado/CGNAT/loopback (`local`) e proxies confiáveis do Laravel.
+- Migrations: `regiao` e `cidade` nas visitas brutas e diárias, `pais` mais largo, nova chave única das diárias.
+- Consultas `estados()`, `regioes()` e `cidades()`; `visitas:resumo` mostra países e estados do Brasil.
+- **Relatório por e-mail** (Mailable Markdown em pt_BR) diário, semanal ou mensal, em fila, com comparação, top 5 de páginas e origens, países, estados e dispositivos; e-mail enviado mesmo sem visitas.
+- Agendamento pela config (`visitas.relatorios`) e pelo banco: `visitas:relatorio-agendar`, `-listar`, `-remover`; `visitas:relatorio-enviar` (horário) e `visitas:relatorio` (manual).
+- Registro de envios com unicidade por agendamento e período (sem duplicar), fuso por agendamento, limite de destinatários (padrão 10).
+- Link de cancelamento assinado, sem login e sem cookie, e cabeçalhos `List-Unsubscribe` de um clique.
+
+### Alterado
+- `pais` sem informação passa a ser `desconhecido` (antes vazio); a migration converte as linhas diárias antigas.
+- Cabeçalhos de CDN (`CF-IPCountry` etc.) só são aceitos de proxy confiável (`visitas.geo.cabecalhos.exigir_proxy_confiavel`). `cabecalhos_pais` foi para `geo.cabecalhos.pais`.
+- Nova dependência: `maxmind-db/reader`; `illuminate/mail`, `view` e `routing`.
+
 ## [0.1.0] - 2026-12-02
 
 ### Adicionado

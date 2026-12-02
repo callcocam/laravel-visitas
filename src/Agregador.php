@@ -66,8 +66,8 @@ final class Agregador
     {
         $diarias = Visita::query()->toBase()
             ->where('dia', $dia)
-            ->selectRaw('site_key, caminho, origem, dispositivo, pais, count(*) as visualizacoes, count(distinct visitante) as visitantes_unicos')
-            ->groupBy('site_key', 'caminho', 'origem', 'dispositivo', 'pais')
+            ->selectRaw('site_key, caminho, origem, dispositivo, pais, regiao, cidade, count(*) as visualizacoes, count(distinct visitante) as visitantes_unicos')
+            ->groupBy('site_key', 'caminho', 'origem', 'dispositivo', 'pais', 'regiao', 'cidade')
             ->get();
 
         $totais = Visita::query()->toBase()
@@ -90,7 +90,9 @@ final class Agregador
                     'caminho' => $linha->caminho,
                     'origem' => $linha->origem ?? '(direto)',
                     'dispositivo' => $linha->dispositivo,
-                    'pais' => $linha->pais ?? '',
+                    'pais' => $linha->pais ?: 'desconhecido',
+                    'regiao' => $linha->regiao ?? '',
+                    'cidade' => $linha->cidade ?? '',
                     'visualizacoes' => (int) $linha->visualizacoes,
                     'visitantes_unicos' => (int) $linha->visitantes_unicos,
                 ])->all());

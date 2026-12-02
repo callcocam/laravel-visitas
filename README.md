@@ -9,10 +9,12 @@ são mais vistas?*
 - **Respeita `DNT: 1` e `Sec-GPC: 1`** (ligado por padrão).
 - **Inertia:** navegação interna do SPA (`X-Inertia`) conta como visualização; recarga parcial e prefetch, não.
 - **Multiempresa:** `site_key` fixo, closure, classe ou subdomínio (`<empresa>.rastro.support`).
+- **De onde vêm:** país e estado (cidade opcional) por cabeçalho de CDN ou base local, **sem enviar o IP a ninguém e sem gravá-lo**.
+- **Relatório por e-mail:** diário, semanal ou mensal, em fila, com comparação com o período anterior.
 - **Barato:** grava depois que a resposta foi enviada, ou em fila. Visitas brutas viram contagens diárias e são apagadas após N dias (30 por padrão).
 
-> **Status (v0.1):** coleta, agregação, serviço de consulta e comando `visitas:resumo`.
-> O **painel Inertia + Vue** e o **beacon JS** ficaram para a v2 (veja o [Roadmap](#roadmap)).
+> **Status (v0.2):** coleta, agregação, **localização (país e estado)**, **relatório por e-mail**, serviço de consulta e comando `visitas:resumo`.
+> O **painel Inertia + Vue** e o **beacon JS** ainda não existem (veja o [Roadmap](#roadmap)).
 
 ## Requisitos
 
@@ -81,7 +83,7 @@ O comando soma as visitas brutas em `visitas_diarias`/`visitas_totais` e apaga a
 | `utm_source`, `utm_medium`, `utm_campaign` | minúsculos, só `a-z0-9._-~+` e espaço |
 | `origem` | `utm_source`, senão o domínio do referrer, senão `(direto)` |
 | `dispositivo` | `celular`, `tablet` ou `computador` (o User-Agent **não** é guardado) |
-| `pais` | só se a CDN mandar o cabeçalho (`CF-IPCountry` etc.); sem consulta externa |
+| `pais`, `regiao`, `cidade` | `BR`, `SC`, e a cidade só se ligada. Veja [Localização](#localização-de-onde-vêm-as-visitas). Sem resolver: `desconhecido`; IP privado/loopback: `local` |
 | `visitante` | hash diário de 32 caracteres, que não dá para reverter para o IP |
 | `visitado_em`, `dia` | data e hora (fuso da aplicação) |
 
@@ -150,6 +152,188 @@ Os métodos aceitam um número de dias (contando hoje) ou um `Callcocam\Visitas\
 
 > **Sobre "visitantes":** são únicos **por dia**. Em vários dias, o total é a soma dos únicos de cada dia: quem volta amanhã conta de novo, porque o pacote não consegue (de propósito) reconhecer a mesma pessoa de um dia para o outro.
 
+## Localização: de onde vêm as visitas
+
+A localização é descoberta **no momento da visita** e só o resultado entra no banco: país (ISO, ex. `BR`), região/estado (ex. `SC`) e, se você ligar, a cidade. **O IP nunca é gravado** (nem na tabela, nem no job da fila) e **nunca é enviado a serviço nenhum**: a consulta é local ou vem de cabeçalho.
+
+Fontes, em ordem de prioridade (`visitas.geo.fontes`):
+
+1. **Cabeçalhos de CDN/proxy**, quando existirem: `CF-IPCountry` e `CF-Region-Code`/`CF-IPRegionCode` (Cloudflare), CloudFront, Vercel, ou os que você configurar.
+2. **Base local**, lida sem rede (`.mmdb`), baixada por `visitas:baixar-base-geo`.
+3. Se nada resolver, grava `desconhecido`. IP privado, loopback ou IPv6 local (`127.0.0.1`, `::1`, `10.x`, `172.16/12`, `192.168.x`, `fc00::/7`, `fe80::/10`, `100.64/10`) grava `local`, que é o que aparece em desenvolvimento.
+
+Se a primeira fonte só souber o país (ex.: Cloudflare no plano gratuito), as seguintes completam o estado, desde que concordem no país (`visitas.geo.completar`).
+
+### Qual base usar: DB-IP Lite (recomendada) ou MaxMind GeoLite2
+
+|  | **DB-IP Lite** (padrão) | MaxMind GeoLite2 |
+|---|---|---|
+| Chave/conta | **Não precisa** | Conta gratuita + chave de licença |
+| Licença | CC BY 4.0 (exige **atribuição**) | EULA da MaxMind (exige atribuição e aceite) |
+| Atualização | Mensal, URL pública previsível | Semanal, via API autenticada |
+| Estado | Só o nome em inglês (o pacote converte para a sigla: SC, SP...) | Já traz a sigla |
+| Integridade | gzip + leitura/validação da base | SHA-256 oficial + validação |
+
+Recomendo **DB-IP Lite**: o download roda sozinho no servidor, no Docker e no agendador, sem segredo para guardar, e o formato é o mesmo `.mmdb` da MaxMind. Foi testado com a base real de dezembro/2026: 4.030 IPs brasileiros de amostra, **todos os 27 estados** resolvidos para a sigla. A GeoLite2 é a alternativa: `VISITAS_GEO_DRIVER=maxmind` com `VISITAS_GEO_MAXMIND_CONTA` e `VISITAS_GEO_MAXMIND_CHAVE`. A base é a mesma interface para o resto do pacote, e você pode ainda acrescentar fontes próprias implementando `Callcocam\Visitas\Contracts\ResolvedorDeLocalizacao` e listando em `visitas.geo.fontes`.
+
+```bash
+php artisan visitas:baixar-base-geo               # primeira vez
+php artisan visitas:baixar-base-geo --driver=maxmind
+```
+
+```php
+// routes/console.php  (a DB-IP publica no início do mês)
+Schedule::command('visitas:baixar-base-geo')->monthlyOn(3, '04:00');
+```
+
+O comando baixa para um arquivo temporário, **confere** (arquivo completo, base `City`, data coerente, IPs de verificação resolvendo; SHA-256 na MaxMind) e só então troca a base de uma vez. **Se qualquer passo falhar, a base antiga continua no lugar**, o site segue funcionando (sem base, as visitas ficam `desconhecido`) e o comando sai com erro para o seu monitoramento. A base fica em `storage/app/visitas/geo/base.mmdb` (~125 MB; mude com `VISITAS_GEO_BASE`).
+
+### Proxies e IP real
+
+O IP vem de `$request->ip()`, que **obedece à configuração de proxies confiáveis do Laravel**. O pacote não lê `X-Forwarded-For` por conta própria. Atrás de Cloudflare, Traefik, Nginx ou balanceador, configure:
+
+```php
+// bootstrap/app.php
+->withMiddleware(function (Middleware $middleware) {
+    $middleware->trustProxies(at: '*'); // ou a lista de IPs/CIDRs dos seus proxies
+})
+```
+
+Dois efeitos importantes:
+
+- Sem isso, atrás de um proxy todas as visitas chegam com o IP interno do proxy e aparecem como **`local`**. Se o seu painel mostra tudo como `local` em produção, é isso.
+- Os **cabeçalhos de CDN só são aceitos de proxy confiável** (`visitas.geo.cabecalhos.exigir_proxy_confiavel`, ligado). Do contrário, qualquer pessoa que acessasse o servidor direto poderia forjar `CF-IPCountry: BR`.
+
+No Cloudflare, para receber estado e cidade ligue **Rules → Managed Transforms → "Add visitor location headers"**.
+
+### Cidade
+
+Desligada por padrão. Para gravar também a cidade: `VISITAS_GEO_CIDADE=true`. Isso aumenta bastante o número de linhas das tabelas diárias, e a cidade identifica menos que um IP, mas mais que um estado: ligue só se precisar.
+
+### Consultando por país e estado
+
+```php
+Visitas::paises(7);          // [['pais' => 'BR', ...], ['pais' => 'PT', ...], ['pais' => 'desconhecido', ...]]
+Visitas::estados(7);         // Brasil por estado: [['regiao' => 'SC', 'visualizacoes' => .., 'visitantes' => ..], ...]
+Visitas::regioes(7, 'US');   // regiões de outro país
+Visitas::cidades(7, 'BR');   // só com visitas.geo.cidade ligado
+```
+
+`php artisan visitas:resumo` mostra as seções **Países** e **Estados do Brasil**.
+
+### Atribuição (obrigatória com DB-IP)
+
+A licença **CC BY 4.0** da DB-IP exige que você dê o crédito. Coloque um link visível, por exemplo no rodapé ou na política de privacidade do site:
+
+```html
+<a href="https://db-ip.com">IP Geolocation by DB-IP</a>
+```
+
+Texto equivalente: *"IP Geolocation by DB-IP (https://db-ip.com), licenciado sob CC BY 4.0."* O comando `visitas:baixar-base-geo` imprime o texto exigido pelo driver em uso. Com a MaxMind: *"Este produto inclui dados GeoLite2 criados pela MaxMind, disponíveis em https://www.maxmind.com."*
+
+Se você só usa cabeçalhos de CDN (sem baixar nenhuma base), não há atribuição a fazer.
+
+## Relatório por e-mail
+
+Um e-mail curto, legível no celular, em português, com: período ("Semana de 25/11 a 01/12"), visitas e visitantes únicos com a comparação com o período anterior (▲/▼ e %), as 5 páginas mais vistas, as 5 origens (incluindo `utm_source`), países, estados do Brasil e dispositivos. **Sem visitas, o e-mail sai do mesmo jeito**, dizendo isso claramente, para o silêncio não parecer defeito. Só números agregados: nada que identifique alguém.
+
+Exemplo (ilustrativo):
+
+```
+Assunto: Visitas — noazul — Semana de 25/11 a 01/12
+
+Semana de 25/11 a 01/12
+noazul · NoAzul semanal
+
+|                    | Período | Anterior | Variação    |
+| Visitas            | 1.520   | 1.210    | ▲ 25,6%     |
+| Visitantes únicos* | 640     | 598      | ▲ 7,0%      |
+
+Páginas mais vistas       Origens                  Países            Estados do Brasil
+/              820        (direto)         610     Brasil     1.390  SC — Santa Catarina  540
+/precos        301        instagram        402     Portugal      60  SP — São Paulo       310
+...                       google.com       288     Desconhecido  40  PR — Paraná          150
+
+Dispositivos: Celular 1.040 · Computador 430 · Tablet 50
+
+Não quer mais receber? Parar de receber este relatório (sem login).
+```
+
+### 1. Agende o envio
+
+O envio acontece em **dois passos independentes**: você agenda *quais* relatórios existem (config ou banco) e põe **um** comando no scheduler:
+
+```php
+// routes/console.php
+Schedule::command('visitas:relatorio-enviar')->hourly();
+```
+
+De hora em hora basta: a granularidade dos agendamentos é a **hora cheia**, então rodar a cada minuto não enviaria nada antes (só consultaria o banco 60× mais). O comando descobre quais relatórios venceram, **enfileira** os e-mails (mailer e fila padrão do Laravel, qualquer driver) e registra o período como enviado, então **nunca manda o mesmo período duas vezes**, mesmo com execuções repetidas ou em paralelo. Se o scheduler ficar fora do ar até 24 h, o envio sai quando ele voltar; passou disso, o relatório vencido é descartado (não chega "semana passada" como se fosse nova). Ele também atualiza as contagens (`visitas:agregar`) antes de montar o e-mail.
+
+Regras de período: **diário** = o dia anterior; **semanal** = os 7 dias anteriores; **mensal** = do mesmo dia do mês anterior até o dia anterior (dia 1 = o mês anterior inteiro; dia 31 em mês curto usa o último dia). A hora e o dia valem no **fuso do agendamento** (padrão `America/Sao_Paulo`); os dias contados nas visitas são os do fuso da aplicação (`APP_TIMEZONE`).
+
+### 2a. Pelo arquivo `config/visitas.php`
+
+```php
+'relatorios' => [
+    'agendamentos' => [
+        [
+            'nome' => 'NoAzul semanal',
+            'site' => 'noazul',              // site_key; null = todos
+            'frequencia' => 'semanal',       // diaria | semanal | mensal
+            'dia_da_semana' => 1,            // 1 = segunda ... 7 = domingo
+            'hora' => 8,
+            'fuso' => 'America/Sao_Paulo',
+            'destinatarios' => ['voce@exemplo.com', 'socio@exemplo.com'],
+        ],
+        [
+            'nome' => 'Rastro mensal',
+            'site' => null,
+            'frequencia' => 'mensal',
+            'dia_do_mes' => 1,
+            'hora' => 7,
+            'destinatarios' => ['voce@exemplo.com'],
+        ],
+    ],
+    'max_destinatarios' => 10,
+],
+```
+
+Linha com erro (nome vazio, frequência inválida) é reportada e ignorada, sem derrubar as outras. E-mails inválidos, repetidos ou acima do limite são descartados.
+
+### 2b. Pelo banco, com comandos
+
+```bash
+php artisan visitas:relatorio-agendar "Rastro semanal" --site=rastro --frequencia=semanal \
+    --dia-da-semana=1 --hora=8 --para=voce@exemplo.com --para=socio@exemplo.com
+
+php artisan visitas:relatorio-listar --emails
+php artisan visitas:relatorio-remover "Rastro semanal" --para=socio@exemplo.com   # só um destinatário
+php artisan visitas:relatorio-remover "Rastro semanal"                            # o agendamento inteiro
+```
+
+Os dois jeitos funcionam juntos. Os agendamentos do banco têm **link de cancelamento por destinatário**; os da config, não (o rodapé orienta a pedir a remoção a quem administra o site). Não existe tela de edição: para mudar um agendamento do banco, remova e crie de novo.
+
+### Testar ou reenviar
+
+```bash
+php artisan visitas:relatorio --para=voce@exemplo.com                        # última semana, todos os sites
+php artisan visitas:relatorio --site=noazul --periodo=mensal --para=a@x.com,b@x.com
+php artisan visitas:relatorio --periodo=3 --para=voce@exemplo.com --agora    # últimos 3 dias, sem fila
+```
+
+`--periodo` aceita `diario`, `semanal`, `mensal` ou um número de dias, sempre terminando ontem. O envio manual **não** marca o período como enviado.
+
+### Parar de receber, sem login
+
+Cada e-mail de agendamento do banco leva um link **assinado** (`/visitas/relatorio/cancelar/{token}`) e os cabeçalhos `List-Unsubscribe` de um clique. O link abre uma confirmação, e só o botão (POST) cancela, porque leitores de e-mail e antivírus abrem links sozinhos. A rota fica fora do grupo `web`: **sem sessão, sem cookie, sem CSRF**. Desligue com `VISITAS_RELATORIO_ROTA_CANCELAR=false`. O link usa `APP_URL`, então ele precisa estar certo em produção.
+
+### Personalizar o e-mail
+
+```bash
+php artisan vendor:publish --tag=visitas-views   # resources/views/vendor/visitas/emails/relatorio.blade.php
+```
+
 ## Comandos
 
 ```bash
@@ -159,6 +343,9 @@ php artisan visitas:agregar --sem-limpeza   # só soma
 
 php artisan visitas:resumo                  # últimos 7 dias
 php artisan visitas:resumo --dias=30 --site=noazul
+
+php artisan visitas:baixar-base-geo         # base de localização (veja Localização)
+php artisan visitas:relatorio-enviar        # relatórios vencidos (veja Relatório por e-mail)
 ```
 
 Exemplo de saída (ilustrativo):
@@ -200,6 +387,15 @@ Todas as opções estão comentadas em [`config/visitas.php`](config/visitas.php
 | `VISITAS_IGNORAR_AUTENTICADOS` | `false` | não contar usuários logados |
 | `VISITAS_SAL` | — | segredo do hash (vazio usa a `APP_KEY`) |
 | `VISITAS_DB_CONNECTION` | — | conexão do banco só para o pacote |
+| `VISITAS_GEO_ATIVO` | `true` | localização por país/estado |
+| `VISITAS_GEO_CIDADE` | `false` | grava também a cidade |
+| `VISITAS_GEO_DRIVER` | `dbip` | base local: `dbip` ou `maxmind` |
+| `VISITAS_GEO_BASE` | `storage/app/visitas/geo/base.mmdb` | onde fica a base |
+| `VISITAS_GEO_MAXMIND_CONTA` / `VISITAS_GEO_MAXMIND_CHAVE` | — | credenciais da GeoLite2 |
+| `VISITAS_GEO_EXIGIR_PROXY_CONFIAVEL` | `true` | só aceita cabeçalhos de CDN vindos de proxy confiável |
+| `VISITAS_RELATORIO_MAX_DESTINATARIOS` | `10` | limite por agendamento |
+| `VISITAS_RELATORIO_FILA_CONEXAO` / `VISITAS_RELATORIO_FILA_NOME` | — | fila dos e-mails |
+| `VISITAS_RELATORIO_ROTA_CANCELAR` | `true` | rota de cancelamento sem login |
 
 ## Privacidade
 
@@ -209,7 +405,7 @@ Esta seção pode ser copiada para a política de privacidade do seu site. Ajust
 >
 > Este site mede quantas pessoas o visitam e quais páginas são mais vistas, de forma agregada e anônima. Para isso **não usamos cookies, não usamos armazenamento do navegador (localStorage) e não enviamos dados para terceiros**: a contagem é feita no nosso próprio servidor.
 >
-> A cada página vista guardamos apenas: o endereço da página (sem parâmetros), o site de onde você veio (somente o domínio, por exemplo "google.com") e as marcações de campanha do link (`utm_source`, `utm_medium` e `utm_campaign`), o tipo de aparelho (celular, tablet ou computador), o país quando a nossa infraestrutura o informa, e a data e a hora.
+> A cada página vista guardamos apenas: o endereço da página (sem parâmetros), o site de onde você veio (somente o domínio, por exemplo "google.com") e as marcações de campanha do link (`utm_source`, `utm_medium` e `utm_campaign`), o tipo de aparelho (celular, tablet ou computador), o país e o estado de onde veio a visita, e a data e a hora. O país e o estado são descobertos na hora, a partir do seu endereço IP, por uma base de dados que fica no nosso próprio servidor (ou por informação do nosso provedor de rede); o endereço IP em si **não é guardado** nem enviado a ninguém.
 >
 > **Não guardamos seu endereço IP nem seu navegador.** Para saber quantos visitantes diferentes passaram em um dia, calculamos um código irreversível a partir desses dados misturado com um segredo que muda todos os dias; o código do dia seguinte é diferente, então não é possível acompanhar uma pessoa de um dia para o outro nem identificá-la. Os registros individuais são apagados após 30 dias; só ficam contagens diárias, sem nada que identifique alguém.
 >
@@ -219,7 +415,7 @@ Essa descrição reflete o comportamento padrão do pacote. Se você mudar `visi
 
 ### Garantias testadas
 
-A suíte (`tests/Feature/PrivacidadeTest.php`) verifica que: a resposta não tem `Set-Cookie`; o IP e o User-Agent não aparecem em nenhuma coluna nem no payload da fila; o esquema não tem coluna de IP/UA/cookie; o pacote não faz chamadas HTTP; o código-fonte não usa `setcookie`, `localStorage`, `sessionStorage` nem clientes HTTP; e uma falha de gravação não derruba a página.
+A suíte (`tests/Feature/PrivacidadeTest.php`) verifica que: a resposta não tem `Set-Cookie`; o IP e o User-Agent não aparecem em nenhuma coluna nem no payload da fila (a localização é resolvida antes, e só o resultado segue); o IP chega ao resolvedor de localização mas nunca ao banco; os baixadores da base geo não tocam em IP nem em dados de visitantes; o esquema não tem coluna de IP/UA/cookie; uma visita não faz nenhuma chamada HTTP (a única rede do pacote é baixar a base de geolocalização, uma vez por mês, sem enviar nada sobre visitantes); o código-fonte não usa `setcookie`, `localStorage`, `sessionStorage` nem clientes HTTP; e uma falha de gravação não derruba a página.
 
 ## Fila
 
@@ -230,22 +426,40 @@ VISITAS_FILA_NOME=visitas
 
 O job `GravarVisita` recebe os dados já tratados (sem IP e sem User-Agent), então nada sensível passa pelo Redis.
 
+### O que muda na privacidade da v0.2
+
+- **Localização:** país e estado passam a ser gravados. O IP continua sem ser guardado, mas ele é lido **em memória** para consultar a base local. Atualize o texto da política (use o bloco acima).
+- **Relatório por e-mail:** envia números agregados a quem você cadastrar. Os e-mails dos destinatários ficam na tabela `visitas_relatorio_destinatarios` (agendamentos do banco).
+- **Rede:** o único acesso externo do pacote é baixar a base de geolocalização (`download.db-ip.com` ou `download.maxmind.com`).
+
+## Atualizando da v0.1
+
+```bash
+composer update callcocam/laravel-visitas
+php artisan migrate        # 2 migrations novas (localização e relatórios); preserva os dados
+php artisan visitas:baixar-base-geo   # opcional, se quiser localização por base local
+```
+
+Se você publicou a config ou as migrations, republique (`vendor:publish --tag=visitas-config --force` e `--tag=visitas-migrations`) e compare com o seu: a config ganhou os blocos `geo` e `relatorios`, e a chave `cabecalhos_pais` foi substituída por `geo.cabecalhos.pais`.
+
+**Mudanças de comportamento:** (1) cabeçalhos de CDN só valem vindos de proxy confiável, então configure `trustProxies` (veja [Proxies e IP real](#proxies-e-ip-real)); (2) o país sem informação agora é `desconhecido` (antes ficava vazio), e as linhas antigas são convertidas pela migration.
+
 ## Desenvolvimento
 
 ```bash
 composer install
 vendor/bin/pest                      # testes
 vendor/bin/pint --test               # estilo
-vendor/bin/phpstan analyse           # Larastan, nível 6
+vendor/bin/phpstan analyse --memory-limit=1G   # Larastan, nível 6
 ```
 
 ## Roadmap
 
-Ficou para a **v0.2**:
+Ainda **não existe** (próximas versões):
 
-- Painel Inertia 3 + Vue 3 + TypeScript + Tailwind 4 (gráfico por dia, páginas, origens, dispositivos), com rotas protegidas por gate configurável e publicável.
-- Beacon JS opcional (`navigator.sendBeacon`) para navegação no cliente fora do Inertia, e/ou composable Vue.
-- Contagem de países nos rankings do comando `visitas:resumo` e no painel.
+- **Painel** Inertia 3 + Vue 3 + TypeScript + Tailwind 4 (gráfico por dia, páginas, origens, dispositivos, países e estados), com rotas protegidas por gate configurável e publicável. Hoje o serviço `Visitas::...` e o `visitas:resumo` já trazem todos os dados que o painel vai mostrar.
+- Tela de gerenciamento de relatórios no painel e edição de agendamentos.
+- Beacon JS opcional (`navigator.sendBeacon`) / composable Vue para navegação no cliente fora do Inertia.
 - Eventos/metas personalizados e relatório por campanha UTM.
 - Testes contra PostgreSQL no CI (a suíte atual roda em SQLite).
 

@@ -117,7 +117,7 @@ final class Estatisticas
     }
 
     /**
-     * Países vindos do cabeçalho da CDN; visitas sem país aparecem como "".
+     * Países (código ISO), mais "local" (desenvolvimento) e "desconhecido".
      *
      * @return list<array{pais: string, visualizacoes: int, visitantes: int}>
      */
@@ -128,6 +128,45 @@ final class Estatisticas
             'visualizacoes' => $l['visualizacoes'],
             'visitantes' => $l['visitantes'],
         ], $this->ranking('pais', $periodo, $limite));
+    }
+
+    /**
+     * Regiões (estados) de um país, por padrão o Brasil, com a sigla (SC, SP...).
+     * Visitas sem região conhecida aparecem como "desconhecido".
+     *
+     * @return list<array{regiao: string, visualizacoes: int, visitantes: int}>
+     */
+    public function regioes(Periodo|int $periodo = 7, string $pais = 'BR', int $limite = 30): array
+    {
+        return array_map(fn (array $l): array => [
+            'regiao' => $l['valor'],
+            'visualizacoes' => $l['visualizacoes'],
+            'visitantes' => $l['visitantes'],
+        ], $this->ranking('regiao', $periodo, $limite, strtoupper($pais)));
+    }
+
+    /**
+     * Atalho para os estados do Brasil.
+     *
+     * @return list<array{regiao: string, visualizacoes: int, visitantes: int}>
+     */
+    public function estados(Periodo|int $periodo = 7, int $limite = 30): array
+    {
+        return $this->regioes($periodo, 'BR', $limite);
+    }
+
+    /**
+     * Cidades de um país (só há dados com `visitas.geo.cidade` ligado).
+     *
+     * @return list<array{cidade: string, visualizacoes: int, visitantes: int}>
+     */
+    public function cidades(Periodo|int $periodo = 7, string $pais = 'BR', int $limite = 30): array
+    {
+        return array_map(fn (array $l): array => [
+            'cidade' => $l['valor'],
+            'visualizacoes' => $l['visualizacoes'],
+            'visitantes' => $l['visitantes'],
+        ], $this->ranking('cidade', $periodo, $limite, strtoupper($pais)));
     }
 
     /**
@@ -162,14 +201,15 @@ final class Estatisticas
     }
 
     /**
-     * @param  'caminho'|'origem'|'dispositivo'|'pais'  $coluna
+     * @param  'caminho'|'origem'|'dispositivo'|'pais'|'regiao'|'cidade'  $coluna
      * @return list<array{valor: string, visualizacoes: int, visitantes: int}>
      */
-    private function ranking(string $coluna, Periodo|int $periodo, int $limite): array
+    private function ranking(string $coluna, Periodo|int $periodo, int $limite, ?string $pais = null): array
     {
         $periodo = Periodo::de($periodo);
 
         return $this->diarias($periodo)
+            ->when($pais !== null, fn (Builder $q) => $q->where('pais', $pais))
             ->toBase()
             ->selectRaw("{$coluna} as valor, sum(visualizacoes) as visualizacoes, sum(visitantes_unicos) as visitantes")
             ->groupBy($coluna)
@@ -178,7 +218,7 @@ final class Estatisticas
             ->limit(max(1, $limite))
             ->get()
             ->map(fn ($linha): array => [
-                'valor' => (string) $linha->valor,
+                'valor' => (string) $linha->valor === '' ? 'desconhecido' : (string) $linha->valor,
                 'visualizacoes' => (int) $linha->visualizacoes,
                 'visitantes' => (int) $linha->visitantes,
             ])

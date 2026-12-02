@@ -82,6 +82,7 @@ it('não faz nenhuma chamada a serviços externos', function () {
 
 it('não usa cookie, localStorage nem terceiros no código do pacote', function () {
     $arquivos = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(dirname(__DIR__, 2).'/src'));
+    $clienteHttp = [];
 
     foreach ($arquivos as $arquivo) {
         if (! $arquivo->isFile()) {
@@ -94,8 +95,63 @@ it('não usa cookie, localStorage nem terceiros no código do pacote', function 
             ->not->toMatch('/\bsetcookie\s*\(/i')
             ->not->toContain('localStorage')
             ->not->toContain('sessionStorage')
-            ->not->toMatch('/Illuminate\\\\Support\\\\Facades\\\\Http|Guzzle|curl_init|file_get_contents\(\s*[\'"]https?:/i');
+            ->not->toMatch('/Facades\\Http\b|Guzzle|curl_init|file_get_contents\(\s*[\'"]https?:/i');
+
+        if (str_contains($codigo, 'Illuminate\\Http\\Client')) {
+            $clienteHttp[] = basename($arquivo->getPathname());
+        }
     }
+
+    // A única rede do pacote é baixar a base de geolocalização.
+    sort($clienteHttp);
+    expect($clienteHttp)->toBe(['BaixadorDbIp.php', 'BaixadorMaxMind.php']);
+});
+
+it('os baixadores da base geo não tocam em IP, requisição nem dados de visitantes', function () {
+    foreach (['BaixadorDbIp.php', 'BaixadorMaxMind.php'] as $arquivo) {
+        $codigo = file_get_contents(dirname(__DIR__, 2).'/src/Geo/Baixadores/'.$arquivo);
+
+        expect($codigo)->not->toMatch('/->ip\(|REMOTE_ADDR|Illuminate\\Http\\Request|Models\\Visita|visitante/i');
+    }
+});
+
+it('só o resultado da localização é gravado: o IP chega ao resolvedor, mas nunca ao banco', function () {
+    $base = $this->fingirBase(['198.51.100.23' => [
+        'country' => ['iso_code' => 'BR'],
+        'subdivisions' => [['names' => ['en' => 'Santa Catarina']]],
+        'city' => ['names' => ['en' => 'Joinville']],
+    ]]);
+    config(['visitas.geo.cidade' => true]);
+
+    $this->visitar('/', ip: IP_DO_TESTE);
+
+    expect($base->consultados)->toBe([IP_DO_TESTE]);
+
+    $visita = Visita::first();
+    expect([$visita->pais, $visita->regiao, $visita->cidade])->toBe(['BR', 'SC', 'Joinville']);
+
+    $this->artisan('visitas:agregar')->assertSuccessful();
+
+    foreach (['visitas', 'visitas_diarias', 'visitas_totais'] as $tabela) {
+        foreach (DB::table($tabela)->get() as $linha) {
+            expect(json_encode($linha))->not->toContain(IP_DO_TESTE)->not->toContain('198.51.100');
+        }
+    }
+});
+
+it('a localização é resolvida antes da fila: o job leva só o resultado', function () {
+    $this->fingirBase(['198.51.100.23' => ['country' => ['iso_code' => 'BR'], 'subdivisions' => [['names' => ['en' => 'Bahia']]]]]);
+    config(['visitas.fila.ativa' => true]);
+    Queue::fake();
+
+    $this->visitar('/', ip: IP_DO_TESTE);
+
+    Queue::assertPushed(GravarVisita::class, function (GravarVisita $job) {
+        expect($job->dados['pais'])->toBe('BR')->and($job->dados['regiao'])->toBe('BA')
+            ->and(serialize($job))->not->toContain(IP_DO_TESTE);
+
+        return true;
+    });
 });
 
 it('registra a visita na terminação, sem alterar a resposta', function () {

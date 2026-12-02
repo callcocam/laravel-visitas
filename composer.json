@@ -1,7 +1,14 @@
 {
     "name": "callcocam/laravel-visitas",
     "description": "Contagem de visitas para Laravel sem cookies e sem dados pessoais: páginas mais vistas, origens e dispositivos, com visitante único por hash diário (sem guardar IP).",
-    "keywords": ["laravel", "analytics", "visitas", "privacidade", "sem-cookies", "inertia"],
+    "keywords": [
+        "laravel",
+        "analytics",
+        "visitas",
+        "privacidade",
+        "sem-cookies",
+        "inertia"
+    ],
     "type": "library",
     "license": "MIT",
     "authors": [
@@ -15,8 +22,12 @@
         "illuminate/console": "^12.0 || ^13.0",
         "illuminate/database": "^12.0 || ^13.0",
         "illuminate/http": "^12.0 || ^13.0",
+        "illuminate/mail": "^12.0 || ^13.0",
         "illuminate/queue": "^12.0 || ^13.0",
-        "illuminate/support": "^12.0 || ^13.0"
+        "illuminate/routing": "^12.0 || ^13.0",
+        "illuminate/support": "^12.0 || ^13.0",
+        "illuminate/view": "^12.0 || ^13.0",
+        "maxmind-db/reader": "^1.11"
     },
     "require-dev": {
         "larastan/larastan": "^3.0",
@@ -48,7 +59,7 @@
     "scripts": {
         "test": "pest",
         "format": "pint",
-        "analyse": "phpstan analyse --no-progress"
+        "analyse": "phpstan analyse --no-progress --memory-limit=1G"
     },
     "config": {
         "sort-packages": true,

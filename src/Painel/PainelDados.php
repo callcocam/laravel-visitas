@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace Callcocam\Visitas\Painel;
 
-use Callcocam\Visitas\Estatisticas;
-use Callcocam\Visitas\Support\EstadosBr;
-use Callcocam\Visitas\Support\Paises;
+use Callcocam\Visitas\Fontes\RegistroDeFontes;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Config\Repository;
@@ -36,7 +34,7 @@ use Illuminate\Contracts\Config\Repository;
 final class PainelDados
 {
     public function __construct(
-        private readonly Estatisticas $estatisticas,
+        private readonly RegistroDeFontes $fontes,
         private readonly Acesso $acesso,
         private readonly Repository $config,
     ) {}
@@ -57,7 +55,11 @@ final class PainelDados
             return [];
         }
 
-        return $this->estatisticas->doSite($this->acesso->sitesPermitidos($usuario))->sites();
+        $permitidos = $this->acesso->sitesPermitidos($usuario);
+        $sites = $this->fontes->local()->sites($permitidos);
+        $remotos = array_filter($this->fontes->sitesRemotos(), fn (string $s): bool => $permitidos === null || in_array($s, $permitidos, true));
+
+        return array_values(array_unique([...$sites, ...$remotos]));
     }
 
     public function periodoPadrao(): string
@@ -88,90 +90,19 @@ final class PainelDados
             throw new AuthorizationException('Sem acesso a este site.');
         }
 
-        // Um site escolhido restringe a ele; sem escolha, vale tudo o que a pessoa pode ver.
-        $stats = $this->estatisticas->doSite($filtros->site ?? $permitidos);
-        $periodo = $filtros->periodoDoFiltro();
-        $limite = $this->limite();
+        $fonte = $this->fontes->paraSite($filtros->site);
+        $dados = $fonte->painel($filtros, $permitidos);
 
-        $dados = [
-            'periodo' => [
-                'chave' => $filtros->periodo,
-                'inicio' => $periodo->inicio->format('Y-m-d'),
-                'fim' => $periodo->fim->format('Y-m-d'),
-                'dias' => $periodo->dias(),
-                'anterior' => [
-                    'inicio' => $periodo->anterior()->inicio->format('Y-m-d'),
-                    'fim' => $periodo->anterior()->fim->format('Y-m-d'),
-                ],
-            ],
-            'site' => $filtros->site,
-            'sites' => $stats->doSite($permitidos)->sites(),
-            'gerado_em' => now()->toIso8601String(),
-        ];
+        // Sites de outros projetos (fontes remotas) também entram no seletor, se a pessoa pode vê-los.
+        $remotos = array_values(array_filter(
+            $this->fontes->sitesRemotos(),
+            fn (string $s): bool => $permitidos === null || in_array($s, $permitidos, true),
+        ));
 
-        if ($filtros->pede('resumo')) {
-            $comparacao = $stats->comparar($periodo);
-            $dados['resumo'] = $comparacao['atual'] + [
-                'anterior' => $comparacao['anterior'],
-                'variacao' => $comparacao['variacao'],
-            ];
-        }
-
-        if ($filtros->pede('por_dia')) {
-            $dados['por_dia'] = $stats->porDia($periodo);
-        }
-
-        if ($filtros->pede('paginas')) {
-            $dados['paginas'] = array_map(fn (array $l): array => $this->item($l['caminho'], $l['caminho'], $l), $stats->paginasMaisVistas($periodo, $limite));
-        }
-
-        if ($filtros->pede('origens')) {
-            $dados['origens'] = array_map(
-                fn (array $l): array => $this->item($l['origem'], $l['origem'] === '(direto)' ? __('visitas::painel.direto') : $l['origem'], $l),
-                $stats->origens($periodo, $limite),
-            );
-        }
-
-        if ($filtros->pede('paises')) {
-            $dados['paises'] = array_map(fn (array $l): array => $this->item($l['pais'], Paises::nome($l['pais']), $l), $stats->paises($periodo, $limite));
-        }
-
-        if ($filtros->pede('estados')) {
-            $dados['estados'] = array_map(
-                fn (array $l): array => $this->item($l['regiao'], $l['regiao'] === 'desconhecido' ? Paises::nome('desconhecido') : EstadosBr::nome($l['regiao']), $l),
-                $stats->estados($periodo, $limite),
-            );
-        }
-
-        if ($filtros->pede('dispositivos')) {
-            $dados['dispositivos'] = array_map(
-                fn (array $l): array => $this->item($l['dispositivo'], $this->nomeDoDispositivo($l['dispositivo']), $l),
-                $stats->dispositivos($periodo),
-            );
+        if ($remotos !== []) {
+            $dados['sites'] = array_values(array_unique([...$this->fontes->local()->sites($permitidos), ...$remotos]));
         }
 
         return $dados;
-    }
-
-    /**
-     * @param  array<string, mixed>  $linha
-     * @return Item
-     */
-    private function item(string $codigo, string $nome, array $linha): array
-    {
-        return [
-            'codigo' => $codigo,
-            'nome' => $nome,
-            'visualizacoes' => (int) $linha['visualizacoes'],
-            'visitantes' => (int) $linha['visitantes'],
-        ];
-    }
-
-    private function nomeDoDispositivo(string $codigo): string
-    {
-        $chave = "visitas::painel.dispositivos.{$codigo}";
-        $texto = __($chave);
-
-        return $texto === $chave ? ucfirst($codigo) : $texto;
     }
 }

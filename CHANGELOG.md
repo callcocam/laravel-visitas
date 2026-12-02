@@ -2,6 +2,19 @@
 
 Segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [SemVer](https://semver.org/lang/pt-BR/).
 
+## [0.4.0] - 2026-12-02
+
+### Adicionado
+- Modos de uso por configuração: `local` (padrão) e `coletor` (`VISITAS_MODO`), com `painel.ativo` e `api.ativa`. Combinações inválidas param a aplicação na inicialização com mensagem clara.
+- API de leitura versionada `GET /visitas/api/v1/painel` (modo coletor): só números agregados, via API Resource com lista fixa de campos; rota nomeada, limite de requisições por IP e cache curto (5 min, configurável).
+- Assinatura v2 (padrão do SigaSmart): o HMAC-SHA256 cobre horário, método, caminho e query; janela de 5 minutos; 401 genérico. Convive com o padrão antigo sem alterá-lo, e não aceita a assinatura antiga.
+- Comando `visitas:api-teste`, que imprime um `curl` assinado.
+- Contrato `FonteDeVisitas` e `FonteLocal`; `RegistroDeFontes` para que o pacote `laravel-visitas-hub` acrescente sites remotos ao painel (seletor de site e painel completo, em qualquer interface).
+
+### Alterado
+- `PainelDados` lê os números por `FonteDeVisitas` (mesma resposta de antes). Sem as tabelas de coleta, a fonte local devolve lista de sites vazia em vez de lançar erro (projeto só leitor).
+- `visitas.painel.api.ativa` passou a ter a variável `VISITAS_PAINEL_API_ATIVA` (a antiga `VISITAS_API_ATIVA` agora liga a API de leitura).
+
 ## [0.3.1] - 2026-12-02
 
 ### Corrigido

@@ -11,7 +11,7 @@ use Illuminate\Validation\Validator;
 /**
  * Valida os parâmetros da API: periodo, inicio, fim, site e blocos.
  */
-final class PainelRequest extends FormRequest
+class PainelRequest extends FormRequest
 {
     public function authorize(): bool
     {

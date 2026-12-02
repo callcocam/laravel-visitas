@@ -238,6 +238,56 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Modo de uso
+    |--------------------------------------------------------------------------
+    |
+    | - local    (padrão) Este projeto coleta, guarda e mostra o painel. Sem API.
+    | - coletor  Este projeto coleta e expõe a API de leitura assinada
+    |            (`visitas.api`) para um hub (o SigaSmart) ler os números. O
+    |            painel local pode ficar desligado (`visitas.painel.ativo`).
+    |
+    | O hub em si é o pacote callcocam/laravel-visitas-hub, instalado só no
+    | projeto que centraliza a leitura. Combinações inválidas (por exemplo
+    | coletor sem API, ou API sem segredo) param a aplicação na inicialização
+    | com uma mensagem dizendo o que ajustar.
+    |
+    */
+
+    'modo' => env('VISITAS_MODO', 'local'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | API de leitura (modo coletor)
+    |--------------------------------------------------------------------------
+    |
+    | GET {prefixo}/painel — só números agregados (resumo, série por dia, páginas,
+    | origens, países, estados, dispositivos). Nunca visita individual, hash de
+    | visitante nem IP.
+    |
+    | Autenticação: o padrão de assinatura do SigaSmart, versão 2. Os cabeçalhos
+    | X-Sigasmart-Timestamp e X-Sigasmart-Signature (HMAC-SHA256) e
+    | X-Sigasmart-Signature-Version: 2. Aqui o HMAC cobre o horário, o método, o
+    | caminho e a query; uma assinatura de uma rota não vale para outra. Janela de
+    | 5 minutos. Teste com `php artisan visitas:api-teste`.
+    |
+    | - segredo: o mesmo valor cadastrado no SigaSmart (webhook_secret da Application).
+    | - cache_segundos: cache curto das respostas, para o hub não sobrecarregar (0 desliga).
+    | - limite_por_minuto: requisições por minuto por IP (vale também para chamadas recusadas).
+    |
+    */
+
+    'api' => [
+        'ativa' => (bool) env('VISITAS_API_ATIVA', false),
+        'segredo' => env('VISITAS_API_SEGREDO'),
+        'prefixo' => 'visitas/api/v1',
+        'nome' => 'visitas.api.v1.',
+        'middleware' => [],
+        'cache_segundos' => (int) env('VISITAS_API_CACHE', 300),
+        'limite_por_minuto' => (int) env('VISITAS_API_LIMITE', 60),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Painel (ver os números)
     |--------------------------------------------------------------------------
     |
@@ -264,12 +314,15 @@ return [
     */
 
     'painel' => [
+        // Desligue (VISITAS_PAINEL_ATIVO=false) num projeto só coletor: some a página e a API JSON do painel.
+        'ativo' => (bool) env('VISITAS_PAINEL_ATIVO', true),
+
         'gate' => env('VISITAS_PAINEL_GATE', 'ver-visitas'),
         'guard' => env('VISITAS_PAINEL_GUARD'),
         'sites_permitidos' => null,
 
         'api' => [
-            'ativa' => (bool) env('VISITAS_API_ATIVA', true),
+            'ativa' => (bool) env('VISITAS_PAINEL_API_ATIVA', true),
             'prefixo' => 'visitas/api',
             'nome' => 'visitas.api.',
             'middleware' => ['web', 'auth'],

@@ -445,6 +445,60 @@ Cada e-mail de agendamento do banco leva um link **assinado** (`/visitas/relator
 php artisan vendor:publish --tag=visitas-views   # resources/views/vendor/visitas/emails/relatorio.blade.php
 ```
 
+## Qual modo usar
+
+O pacote tem dois modos neste projeto e um terceiro pacote para a central. É só configuração, sem código.
+
+| Modo | Para quê | Onde fica | `.env` |
+|---|---|---|---|
+| **Local** (padrão) | O projeto coleta, guarda e mostra o próprio painel. Sem API. | Cada projeto | nada (é o padrão) |
+| **Coletor** | O projeto coleta e **também** expõe a API de leitura assinada, para uma central ler. O painel local pode ficar desligado. | Projetos lidos (No Azul, Coordena, Rastro) | `VISITAS_MODO=coletor`, `VISITAS_API_ATIVA=true`, `VISITAS_API_SEGREDO=...` |
+| **Central (hub)** | Lê a API de vários projetos e mostra tudo num painel só. Não coleta nada. | O projeto que centraliza (SigaSmart), com o pacote [`callcocam/laravel-visitas-hub`](https://github.com/callcocam/laravel-visitas-hub) | veja o README do hub |
+
+O SigaSmart usa os dois ao mesmo tempo: **Local** para o próprio site (as tabelas dele) e **Central** para os outros. Os modos não competem: o hub só acrescenta os sites remotos ao seletor de site do painel.
+
+```dotenv
+# Local (padrão): não precisa de nada.
+
+# Coletor, com o painel local desligado:
+VISITAS_MODO=coletor
+VISITAS_API_ATIVA=true
+VISITAS_API_SEGREDO=cole-aqui-24-bytes-em-hex   # php -r "echo bin2hex(random_bytes(24)), PHP_EOL;"
+VISITAS_PAINEL_ATIVO=false
+```
+
+Combinação inválida (coletor sem API, API fora do modo coletor, API sem segredo ou com segredo curto) para a aplicação na inicialização com uma mensagem dizendo o que ajustar.
+
+## API de leitura (modo coletor)
+
+`GET /visitas/api/v1/painel` devolve **só números agregados**: resumo com variação, série por dia, páginas, origens, países, estados e dispositivos. Nunca visita individual, hash de visitante nem IP: cada campo sai de uma lista fixa (`PainelApiResource`) e há teste que garante isso.
+
+Parâmetros: `periodo` (`hoje`, `7`, `30`, `90`, `personalizado`), `inicio`, `fim` (com `personalizado`), `site` (um `site_key`) e `blocos` (lista separada por vírgula). Resposta: `{ "data": {...}, "meta": { "versao": "v1", "em_cache": false } }`. A rota se chama `visitas.api.v1.painel`; prefixo, nome e middleware extra estão em `visitas.api` (`config/visitas.php`).
+
+Limites: 60 requisições por minuto por IP (`VISITAS_API_LIMITE`), contando também as recusadas, e cache de 5 minutos por consulta (`VISITAS_API_CACHE`; 0 desliga).
+
+### Assinatura (padrão do SigaSmart, versão 2)
+
+Reaproveita o padrão do diretório do SigaSmart: cabeçalhos `X-Sigasmart-Timestamp` e `X-Sigasmart-Signature: sha256=<hex>`, HMAC-SHA256, janela de 5 minutos, comparação com `hash_equals`. **A melhoria:** o HMAC cobre o horário, o método, o caminho e a query, e não só o horário. Uma assinatura capturada não serve para outra rota nem para outra consulta.
+
+```
+SIGASMART-V2 \n timestamp \n MÉTODO \n /caminho \n query-canônica
+```
+
+A query canônica tem as chaves ordenadas e codificação RFC 3986 (ordem dos parâmetros e `?` inicial não importam).
+
+**Convivência com o padrão antigo.** A nova assinatura exige o cabeçalho `X-Sigasmart-Signature-Version: 2`. O diretório do SigaSmart (`VerifySigaSmartDirectory`, só do horário) continua como está, sem mudança: nenhum projeto precisa trocar nada. Esta API **recusa** a assinatura antiga (sem rebaixamento), e o middleware antigo também recusa a nova (o HMAC é de outro texto). Os dois esquemas usam o mesmo `webhook_secret` sem se misturar. Se um dia quiserem a mesma força no diretório, basta o SigaSmart passar a enviar a versão 2 e o projeto trocar o middleware por `Callcocam\Visitas\Api\Assinatura::conferir(...)`.
+
+Respostas de erro: 401 com corpo genérico (`{"message":"Não autorizado."}`), sem dizer se faltou cabeçalho, a assinatura errou ou o horário venceu; o motivo exato não é exposto.
+
+### Testar com curl
+
+```bash
+php artisan visitas:api-teste --url=https://meusite.com.br --periodo=7
+```
+
+Imprime um `curl` já assinado (vale 5 minutos e só para aquela URL).
+
 ## Ver os números: o painel
 
 Uma camada de dados única (`PainelDados` + endpoint JSON) alimenta **cinco interfaces**. Você escolhe como e onde ver; cada bloco (resumo, gráfico, páginas, origens, localização, dispositivos) funciona **solto** dentro de um dashboard que você já tem ou **junto** na página completa.

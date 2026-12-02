@@ -238,6 +238,66 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Painel (ver os números)
+    |--------------------------------------------------------------------------
+    |
+    | Uma camada de dados única (serviço PainelDados + endpoint JSON) alimenta
+    | todas as interfaces: Vue, React, Blade, Livewire e Filament. Cada
+    | interface é opcional e os componentes também funcionam soltos dentro de
+    | um dashboard que você já tem (veja o README).
+    |
+    | - gate:    habilidade checada para QUALQUER leitura (API, página,
+    |            componentes, widgets). Sem ela definida, ninguém vê nada:
+    |            Gate::define('ver-visitas', fn ($user) => $user->is_admin);
+    | - guard:   guard de autenticação (null = o padrão).
+    | - sites_permitidos: classe que implementa
+    |            Callcocam\Visitas\Contracts\ResolvedorDeSitesPermitidos para
+    |            limitar cada pessoa aos seus sites (essencial em multiempresa).
+    |            Em runtime: Visitas::sitesPermitidosUsando(fn ($user) => [...]).
+    |            Sem isso, quem passa no gate vê todos os sites.
+    | - api:     rota JSON usada por Vue/React (nome `visitas.api.dados`, que o
+    |            Wayfinder transforma em `@/routes/visitas/api`).
+    | - pagina:  rota do painel completo, na `interface` escolhida:
+    |            'vue' | 'react' (Inertia) | 'blade' | 'livewire'.
+    | - atualizacao_segundos: polling automático; null = desligado.
+    |
+    */
+
+    'painel' => [
+        'gate' => env('VISITAS_PAINEL_GATE', 'ver-visitas'),
+        'guard' => env('VISITAS_PAINEL_GUARD'),
+        'sites_permitidos' => null,
+
+        'api' => [
+            'ativa' => (bool) env('VISITAS_API_ATIVA', true),
+            'prefixo' => 'visitas/api',
+            'nome' => 'visitas.api.',
+            'middleware' => ['web', 'auth'],
+        ],
+
+        'pagina' => [
+            'ativa' => (bool) env('VISITAS_PAGINA_ATIVA', true),
+            'prefixo' => 'visitas',
+            'nome' => 'visitas.painel',
+            'middleware' => ['web', 'auth'],
+        ],
+
+        'interface' => env('VISITAS_INTERFACE', 'vue'),
+
+        // Componente Inertia da página completa (vue/react), relativo a resources/js/pages.
+        'inertia' => ['componente' => 'visitas/Painel'],
+
+        // Blade/Livewire: view de layout (componente anônimo, ex.: 'layouts.app') ou null para o layout simples do pacote.
+        'layout' => null,
+
+        'periodo_padrao' => '7',    // hoje | 7 | 30 | 90
+        'limite' => 10,             // itens por ranking
+        'grafico' => 'linha',       // linha | barras
+        'atualizacao_segundos' => null,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Relatórios por e-mail
     |--------------------------------------------------------------------------
     |

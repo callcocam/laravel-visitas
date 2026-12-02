@@ -1,0 +1,5 @@
+{
+    "extends": "./tsconfig.base.json",
+    "compilerOptions": { "types": ["vitest/globals"] },
+    "include": ["resources/js/visitas/shared/**/*", "resources/js/visitas/vue/**/*", "resources/js/pages-stubs/vue/**/*", "tests/js/vue/**/*", "tests/js/shared/**/*", "tests/js/stubs/**/*", "tests/js/setup-vue.ts", "src-env.d.ts"]
+}

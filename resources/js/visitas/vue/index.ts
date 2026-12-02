@@ -1,0 +1,10 @@
+export { default as VisitasDispositivos } from './components/VisitasDispositivos.vue';
+export { default as VisitasFiltros } from './components/VisitasFiltros.vue';
+export { default as VisitasGrafico } from './components/VisitasGrafico.vue';
+export { default as VisitasLocalizacao } from './components/VisitasLocalizacao.vue';
+export { default as VisitasOrigens } from './components/VisitasOrigens.vue';
+export { default as VisitasPaginas } from './components/VisitasPaginas.vue';
+export { default as VisitasPainel } from './components/VisitasPainel.vue';
+export { default as VisitasResumo } from './components/VisitasResumo.vue';
+export { useVisitas, useEstadoDoBloco } from './composables/useVisitas';
+export type { OpcoesVisitas, RetornoVisitas } from './composables/useVisitas';

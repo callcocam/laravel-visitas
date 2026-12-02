@@ -30,8 +30,11 @@
         "maxmind-db/reader": "^1.11"
     },
     "require-dev": {
+        "filament/filament": "^4.0",
+        "inertiajs/inertia-laravel": "^2.0||^3.0",
         "larastan/larastan": "^3.0",
         "laravel/pint": "^1.0",
+        "livewire/livewire": "^3.6||^4.0",
         "orchestra/testbench": "^10.0 || ^11.0",
         "pestphp/pest": "^4.0",
         "pestphp/pest-plugin-laravel": "^4.0"
@@ -68,5 +71,10 @@
         }
     },
     "minimum-stability": "dev",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "suggest": {
+        "livewire/livewire": "Para a interface Livewire do painel (^3.6 ou ^4.0)",
+        "filament/filament": "Para os widgets, a página e o plugin do Filament (^4.0)",
+        "inertiajs/inertia-laravel": "Para as interfaces Vue e React do painel completo (Inertia 2 ou 3)"
+    }
 }

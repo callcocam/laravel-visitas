@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Facade;
 
 /**
  * @method static void resolverSiteUsando(Closure $resolvedor)
+ * @method static void sitesPermitidosUsando(Closure $resolvedor)
  * @method static Estatisticas site(?string $site)
  * @method static Estatisticas estatisticas()
  * @method static array{visualizacoes: int, visitantes: int} resumo(\Callcocam\Visitas\Support\Periodo|int $periodo = 7)

@@ -6,6 +6,7 @@ namespace Callcocam\Visitas;
 
 use Callcocam\Visitas\Contracts\ResolvedorDeSite;
 use Closure;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Http\Request;
@@ -34,6 +35,16 @@ final class Visitas
     public function resolverSiteUsando(Closure $resolvedor): void
     {
         $this->resolvedorDeSite = $resolvedor;
+    }
+
+    /**
+     * Define quais sites cada pessoa pode ver no painel: fn (?Authenticatable $u): ?array (null = todos).
+     *
+     * @param  Closure(?Authenticatable): (list<string>|null)  $resolvedor
+     */
+    public function sitesPermitidosUsando(Closure $resolvedor): void
+    {
+        $this->container->make(Painel\Acesso::class)->sitesPermitidosUsando($resolvedor);
     }
 
     public function resolverSite(Request $request): string

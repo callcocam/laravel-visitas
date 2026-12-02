@@ -22,12 +22,37 @@ use Illuminate\Database\Eloquent\Builder;
  */
 final class Estatisticas
 {
-    public function __construct(private readonly ?string $site = null) {}
+    /**
+     * @param  string|list<string>|null  $site  um site, vários (ex.: os que a pessoa pode ver) ou null para todos
+     */
+    public function __construct(private readonly string|array|null $site = null) {}
 
-    /** Uma cópia restrita a um site (null = todos). */
-    public function doSite(?string $site): self
+    /**
+     * Uma cópia restrita a um site, a uma lista de sites ou a todos (null).
+     *
+     * @param  string|list<string>|null  $site
+     */
+    public function doSite(string|array|null $site): self
     {
         return new self($site);
+    }
+
+    /**
+     * Sites que já têm dados (dentro do filtro de site desta instância).
+     *
+     * @return list<string>
+     */
+    public function sites(): array
+    {
+        return VisitaTotal::query()
+            ->toBase()
+            ->when($this->site !== null, fn ($q) => is_array($this->site) ? $q->whereIn('site_key', $this->site) : $q->where('site_key', $this->site))
+            ->distinct()
+            ->orderBy('site_key')
+            ->pluck('site_key')
+            ->map(fn ($s): string => (string) $s)
+            ->values()
+            ->all();
     }
 
     /**
@@ -231,7 +256,7 @@ final class Estatisticas
     {
         return VisitaTotal::query()
             ->whereBetween('dia', [$periodo->inicio->format('Y-m-d'), $periodo->fim->format('Y-m-d')])
-            ->when($this->site !== null, fn (Builder $q) => $q->where('site_key', $this->site));
+            ->when($this->site !== null, fn (Builder $q) => is_array($this->site) ? $q->whereIn('site_key', $this->site) : $q->where('site_key', $this->site));
     }
 
     /** @return Builder<VisitaDiaria> */
@@ -239,6 +264,6 @@ final class Estatisticas
     {
         return VisitaDiaria::query()
             ->whereBetween('dia', [$periodo->inicio->format('Y-m-d'), $periodo->fim->format('Y-m-d')])
-            ->when($this->site !== null, fn (Builder $q) => $q->where('site_key', $this->site));
+            ->when($this->site !== null, fn (Builder $q) => is_array($this->site) ? $q->whereIn('site_key', $this->site) : $q->where('site_key', $this->site));
     }
 }

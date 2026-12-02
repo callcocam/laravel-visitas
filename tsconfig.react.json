@@ -1,0 +1,5 @@
+{
+    "extends": "./tsconfig.base.json",
+    "compilerOptions": { "jsx": "react-jsx", "types": ["vitest/globals", "@testing-library/jest-dom"] },
+    "include": ["resources/js/visitas/shared/**/*", "resources/js/visitas/react/**/*", "resources/js/pages-stubs/react/**/*", "tests/js/react/**/*", "tests/js/stubs/**/*", "tests/js/setup-react.ts"]
+}

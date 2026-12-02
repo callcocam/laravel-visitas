@@ -334,6 +334,160 @@ Cada e-mail de agendamento do banco leva um link **assinado** (`/visitas/relator
 php artisan vendor:publish --tag=visitas-views   # resources/views/vendor/visitas/emails/relatorio.blade.php
 ```
 
+## Ver os números: o painel
+
+Uma camada de dados única (`PainelDados` + endpoint JSON) alimenta **cinco interfaces**. Você escolhe como e onde ver; cada bloco (resumo, gráfico, páginas, origens, localização, dispositivos) funciona **solto** dentro de um dashboard que você já tem ou **junto** na página completa.
+
+| Interface | Quando escolher | Precisa de |
+|---|---|---|
+| **Vue** (Inertia) | App Inertia + Vue | `inertiajs/inertia-laravel`, Vue 3, Tailwind 4 |
+| **React** (Inertia) | App Inertia + React | `inertiajs/inertia-laravel`, React 19, Tailwind 4 |
+| **Blade** | App Blade tradicional, sem JS | Tailwind 4 |
+| **Livewire** | Quer filtros reativos sem escrever JS | `livewire/livewire` 3.6+ ou 4, Tailwind 4 |
+| **Filament** | Já tem painel Filament | `filament/filament` ^4 |
+
+Todas respeitam o mesmo gate, os mesmos sites permitidos e o mesmo contrato de dados. Textos em pt_BR e números/datas no formato brasileiro.
+
+### Acesso (obrigatório, vale para todas as interfaces)
+
+Sem gate definido, **ninguém** vê nada (a API responde 403). Defina no seu `AppServiceProvider`:
+
+```php
+use Illuminate\Support\Facades\Gate;
+
+Gate::define('ver-visitas', fn ($user) => $user->is_admin);
+```
+
+Em sistema multiempresa, limite cada pessoa aos seus sites (sem isso, quem passa no gate vê todos):
+
+```php
+use Callcocam\Visitas\Facades\Visitas;
+
+Visitas::sitesPermitidosUsando(fn ($user) => $user->empresas()->pluck('slug')->all()); // null = todos
+```
+
+Pedir um site que a pessoa não pode ver devolve 403, na API e em qualquer componente.
+
+### Rota da página completa
+
+```php
+// config/visitas.php
+'painel' => [
+    'interface' => 'vue',              // vue | react | blade | livewire
+    'pagina' => ['ativa' => true, 'prefixo' => 'visitas', 'nome' => 'visitas.painel', 'middleware' => ['web', 'auth']],
+    'api'    => ['ativa' => true, 'prefixo' => 'visitas/api', 'nome' => 'visitas.api.', 'middleware' => ['web', 'auth']],
+    'periodo_padrao' => '7', 'limite' => 10, 'grafico' => 'linha', 'atualizacao_segundos' => null,
+],
+```
+
+Desligue a página (`'pagina.ativa' => false`) se for usar só os componentes soltos. O gate sempre roda **depois** dos middlewares que você configurou. A API é `GET /visitas/api/dados?periodo=7&site=&blocos=resumo,por_dia` (`periodo`: `hoje`, `7`, `30`, `90` ou `personalizado` com `inicio`/`fim`, máximo 366 dias).
+
+### Vue (Inertia)
+
+Os componentes são **copiados para o seu projeto** (estilo shadcn): você edita à vontade, sem dependência de npm.
+
+```bash
+php artisan vendor:publish --tag=visitas-vue
+```
+
+Isso cria `resources/js/visitas/{shared,vue}` e a página `resources/js/pages/visitas/Painel.vue`. Só usa o que você já tem (Vue 3.5, TypeScript, Tailwind 4); os gráficos são SVG próprios (para trocar por Chart.js, substitua `VisitasGrafico.vue`). Estilo apenas com classes do Tailwind e tokens semânticos (`bg-card`, `text-muted-foreground`, `border-border`, `primary`...): modo escuro e cores seguem o seu tema. Adicione `resources/js/visitas` ao `@source` do Tailwind se ele não já escaneia `resources/js`.
+
+A rota da API entra pelo padrão Wayfinder: o pacote importa `@/routes/visitas/api` (gerado por `@laravel/vite-plugin-wayfinder`, a partir da rota nomeada `visitas.api.dados`). Rode o Vite/`php artisan wayfinder:generate` depois de publicar. Se mudar o nome da rota, ajuste só `resources/js/visitas/shared/rotas.ts`.
+
+```vue
+<!-- Solto, num dashboard seu -->
+<script setup lang="ts">
+import { VisitasGrafico, VisitasResumo } from '@/visitas/vue';
+</script>
+
+<template>
+    <VisitasResumo :filtros="{ periodo: '30' }" />
+    <VisitasGrafico tipo="barras" :filtros="{ periodo: '90' }" />
+</template>
+```
+
+```vue
+<!-- Página completa: já vem publicada em pages/visitas/Painel.vue. Para ver dentro do seu layout: -->
+<script setup lang="ts">
+defineOptions({ layout: AppLayout });
+</script>
+```
+
+Componentes: `VisitasResumo`, `VisitasGrafico`, `VisitasPaginas`, `VisitasOrigens`, `VisitasLocalizacao`, `VisitasDispositivos`, `VisitasFiltros` e `VisitasPainel`. Props comuns: `filtros`, `limite`, `atualizarACada` (segundos; desligado por padrão).
+
+### React (Inertia)
+
+```bash
+php artisan vendor:publish --tag=visitas-react
+```
+
+Mesma ideia do Vue (`resources/js/visitas/{shared,react}` e `pages/visitas/Painel.tsx`), com React 19.
+
+```tsx
+import { VisitasGrafico, VisitasResumo } from '@/visitas/react';
+
+export function MeuDashboard() {
+    return (
+        <>
+            <VisitasResumo filtros={{ periodo: '30' }} />
+            <VisitasGrafico tipo="barras" />
+        </>
+    );
+}
+```
+
+No layout: `Painel.layout = (page) => <AppLayout>{page}</AppLayout>`.
+
+### Blade
+
+Sem JavaScript: tudo renderizado no servidor, filtros por formulário GET e gráfico em SVG (com `<details>` de tabela alternativa).
+
+```blade
+{{-- Solto --}}
+<x-visitas::resumo periodo="30" />
+<x-visitas::grafico periodo="90" tipo="barras" />
+<x-visitas::paginas :limite="5" />
+
+{{-- Completo (lê periodo, inicio, fim e site da query string) --}}
+<x-visitas::painel />
+```
+
+Blocos: `resumo`, `grafico`, `paginas`, `origens`, `localizacao`, `dispositivos`, `filtros` e `painel`. Para a página pronta numa rota, use `'interface' => 'blade'` e, opcionalmente, `'layout' => 'layouts.app'` (um componente Blade com `{{ $slot }}`). **Tailwind 4:** inclua as views do pacote no seu CSS: `@source "../../vendor/callcocam/laravel-visitas/resources/views";` e defina os tokens de cor (`--color-card`, `--color-border`, `--color-primary`...), como num projeto shadcn.
+
+### Livewire
+
+```blade
+<livewire:visitas-painel />
+```
+
+Filtros reativos (período, datas, site), `wire:poll` opcional (`atualizacao_segundos`) e os mesmos blocos do Blade. Use `'interface' => 'livewire'` para a rota pronta.
+
+### Filament
+
+```php
+use Callcocam\Visitas\Filament\VisitasPlugin;
+
+$panel->plugin(VisitasPlugin::make());            // página "Visitas" com filtros
+$panel->plugin(VisitasPlugin::make()->semPagina()); // só deixa os widgets disponíveis
+```
+
+Widgets (usáveis em qualquer dashboard): `ResumoDeVisitas`, `GraficoDeVisitas`, `PaginasMaisVistas`, `OrigensDoTrafego`, `PaisesDosVisitantes`, `EstadosDosVisitantes` e `DispositivosDosVisitantes`. Eles leem os filtros da página (`pageFilters`) e só aparecem para quem passa no gate. **Versões:** testado com Filament 4.17 (Livewire 3.8) e Laravel 13; o Filament 4 exige PHP 8.2+ e `ext-intl`. O Filament 3 não é suportado.
+
+### Qual interface escolher?
+
+| Seu projeto | Use |
+|---|---|
+| Inertia + Vue | Vue |
+| Inertia + React | React |
+| Blade puro, quer o mais simples | Blade |
+| Blade + quer filtros sem recarregar a página | Livewire |
+| Painel administrativo Filament | Filament |
+| Quer só os dados | `GET visitas/api/dados` ou `app(PainelDados::class)->obter(new Filtros)` |
+
+### Estados e acessibilidade
+
+Todas as interfaces têm: esqueleto de carregamento (Vue/React) e indicador de carregamento (Livewire), estado vazio ("Ainda sem visitas neste período"), mensagem de erro com "Tentar novamente" (Vue/React), mobile-first, foco visível, setas ← → no gráfico (Vue/React), tabela alternativa para cada gráfico e variação com ▲/▼ além da cor. Para ajustar os textos: `php artisan vendor:publish --tag=visitas-lang` (Blade/Livewire/Filament) ou edite `resources/js/visitas/shared/textos.ts` (Vue/React).
+
 ## Comandos
 
 ```bash

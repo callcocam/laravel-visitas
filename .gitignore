@@ -5,3 +5,4 @@ composer.lock
 /workbench/
 .DS_Store
 .idea/
+/node_modules/

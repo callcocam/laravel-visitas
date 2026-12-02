@@ -2,6 +2,16 @@
 
 Segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [SemVer](https://semver.org/lang/pt-BR/).
 
+## [0.3.0] - 2026-12-02
+
+### Adicionado
+- **Painel para ver os números**, em cinco interfaces sobre uma camada de dados única (`PainelDados`, API JSON `visitas.api.dados`): **Vue** e **React** (Inertia, publicáveis com `vendor:publish --tag=visitas-vue|visitas-react`), **Blade** (`<x-visitas::...>`), **Livewire** (`<livewire:visitas-painel />`) e **Filament** (`VisitasPlugin` + 7 widgets).
+- Blocos: resumo com variação, gráfico por dia (linha/barras, com tabela alternativa), páginas, origens, países e estados, dispositivos; filtros de período (hoje, 7, 30, 90, personalizado) e de site.
+- Acesso por gate (`ver-visitas`, negado por padrão) e `Visitas::sitesPermitidosUsando()` para limitar cada pessoa aos seus sites.
+- Rota da página e da API configuráveis (`visitas.painel.*`); `Estatisticas::sites()` e aceita lista de sites.
+- Textos publicáveis (`--tag=visitas-lang`); nomes de países mais comuns sem depender de `ext-intl`.
+- Livewire, Filament e Inertia ficam em `suggest`: o pacote só registra o que existe.
+
 ## [0.2.0] - 2026-12-03
 
 ### Adicionado

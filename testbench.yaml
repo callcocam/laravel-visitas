@@ -1,0 +1,5 @@
+providers:
+  - Callcocam\Visitas\VisitasServiceProvider
+
+migrations:
+  - database/migrations

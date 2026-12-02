@@ -1,0 +1,61 @@
+{
+    "name": "callcocam/laravel-visitas",
+    "description": "Contagem de visitas para Laravel sem cookies e sem dados pessoais: páginas mais vistas, origens e dispositivos, com visitante único por hash diário (sem guardar IP).",
+    "keywords": ["laravel", "analytics", "visitas", "privacidade", "sem-cookies", "inertia"],
+    "type": "library",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Claudio Campos",
+            "email": "callcocam@gmail.com"
+        }
+    ],
+    "require": {
+        "php": "^8.3",
+        "illuminate/console": "^12.0 || ^13.0",
+        "illuminate/database": "^12.0 || ^13.0",
+        "illuminate/http": "^12.0 || ^13.0",
+        "illuminate/queue": "^12.0 || ^13.0",
+        "illuminate/support": "^12.0 || ^13.0"
+    },
+    "require-dev": {
+        "larastan/larastan": "^3.0",
+        "laravel/pint": "^1.0",
+        "orchestra/testbench": "^10.0 || ^11.0",
+        "pestphp/pest": "^4.0",
+        "pestphp/pest-plugin-laravel": "^4.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Callcocam\\Visitas\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Callcocam\\Visitas\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Callcocam\\Visitas\\VisitasServiceProvider"
+            ],
+            "aliases": {
+                "Visitas": "Callcocam\\Visitas\\Facades\\Visitas"
+            }
+        }
+    },
+    "scripts": {
+        "test": "pest",
+        "format": "pint",
+        "analyse": "phpstan analyse --no-progress"
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}
